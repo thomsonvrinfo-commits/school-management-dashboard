@@ -105,6 +105,22 @@ const extended = () => process.env.PSQL_TEST_EXTENDED === "1";
 let preparedCount = 0;
 const asText = (p: SqlParam): string => (p === null ? "NULL" : `'${String(p).replace(/'/g, "''")}'`);
 
+/**
+ * What postgres.js does to a value once the server has said which type the parameter is: it runs the value through the
+ * serializer for that type. For json and jsonb that serializer is JSON.stringify, whatever the value is, so a string that
+ * is already JSON text is stringified a SECOND time and arrives as a JSON string, not as the array or object it spells
+ * (`$1::jsonb` with the text `[1,2]` gives the one string "[1,2]"; `jsonb_array_elements` then fails with "cannot extract
+ * elements from a scalar", and an INSERT quietly stores a string in an object column). Found when the first GitHub run
+ * of the development seed failed. The fix in the SQL is `$1::text::jsonb`: the server then calls the parameter text,
+ * which the driver passes through unchanged, and the cast does the parsing. This reproduces the driver's behaviour so
+ * a plain psql run can fail the same way; see packages/db/test/json-params.test.ts.
+ */
+const JSON_TYPES = new Set(["json", "jsonb"]);
+export const asSentByDriver = (value: SqlParam, serverType: string | undefined): SqlParam =>
+  value !== null && serverType !== undefined && JSON_TYPES.has(serverType) ? JSON.stringify(value) : value;
+/** `{uuid,jsonb,text}` as psql prints `parameter_types::text`. */
+const typeList = (printed: string): string[] => printed.trim().replace(/^\{|\}$/g, "").split(",").filter((t) => t.length > 0);
+
 function clientFor(session: PsqlSession): SqlClient {
   return {
     async query<T>(text: string, params: readonly SqlParam[] = []): Promise<T[]> {
@@ -114,7 +130,10 @@ function clientFor(session: PsqlSession): SqlClient {
       const statement = returnsRows ? `with __t as (${sql}) select coalesce(jsonb_agg(to_jsonb(__t)), '[]'::jsonb) from __t` : sql;
       if (useExtended) {
         const name = `__p${++preparedCount}`;
-        const out = await session.checked(`prepare ${name} as ${statement}; execute ${name}(${params.map(asText).join(", ")})`);
+        await session.checked(`prepare ${name} as ${statement}`);
+        // the types the server worked out for the placeholders, as the driver learns them before it sends the values
+        const types = typeList(await session.checked(`select parameter_types::text from pg_prepared_statements where name = '${name}'`));
+        const out = await session.checked(`execute ${name}(${params.map((p, i) => asText(asSentByDriver(p, types[i]))).join(", ")})`);
         if (!returnsRows) return [];
         return JSON.parse(out.trim().split("\n").pop() ?? "[]") as T[];
       }

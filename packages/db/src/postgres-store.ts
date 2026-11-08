@@ -215,7 +215,7 @@ export class PostgresStore implements Store {
 
   async saveOperationResult(schoolId: string, opId: string, result: unknown): Promise<void> {
     await this.db.query(
-      `update processed_operations set result = $3::jsonb where school_id = $1 and op_id = $2`,
+      `update processed_operations set result = $3::text::jsonb where school_id = $1 and op_id = $2`,
       [schoolId, opId, JSON.stringify(result)],
     );
   }
@@ -223,7 +223,7 @@ export class PostgresStore implements Store {
   async appendAudit(e: AuditEntry): Promise<void> {
     await this.db.query(
       `insert into audit_log (school_id, actor_user_id, action, entity_type, entity_id, op_id, details)
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+       values ($1, $2, $3, $4, $5, $6, $7::text::jsonb)`,
       [e.schoolId, e.actorUserId, e.action, e.entityType, e.entityId, e.opId, JSON.stringify(e.details)],
     );
   }

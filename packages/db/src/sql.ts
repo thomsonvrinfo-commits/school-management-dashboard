@@ -2,7 +2,9 @@
  * The only thing the rest of the code knows about the database driver.
  * Production implements this with postgres.js over Hyperdrive (see postgres-js.ts);
  * tests can implement it with any PostgreSQL client. Parameters are always scalars (string, number,
- * boolean, null); structured values go in as JSON text and are cast in the SQL (`$1::jsonb`).
+ * boolean, null); structured values go in as JSON text and are cast in the SQL as `$1::text::jsonb`. NOT `$1::jsonb`: postgres.js
+ * stringifies whatever it is given for a jsonb parameter, so JSON text would arrive double-encoded, as one JSON string
+ * (packages/db/test/json-params.test.ts).
  */
 export type SqlParam = string | number | boolean | null;
 

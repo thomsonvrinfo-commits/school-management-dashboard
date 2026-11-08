@@ -104,11 +104,11 @@ test("what a head does shows up newest first, in words, with who did it and what
 
 test("the stored details are never sent: an admission number, ids and per-child marks stay out of the response", { skip }, async () => {
   await q(
-    `insert into audit_log (school_id, actor_user_id, action, entity_type, details) values ($1, $2, 'student.registered', 'student', $3::jsonb)`,
+    `insert into audit_log (school_id, actor_user_id, action, entity_type, details) values ($1, $2, 'student.registered', 'student', $3::text::jsonb)`,
     [DEV_IDS.school, DEV_IDS.head, JSON.stringify({ admissionNo: "MA-SECRET-77", classId: DEV_IDS.class7A, note: "Kuda is struggling", email: "kuda@family.example" })],
   );
   await q(
-    `insert into audit_log (school_id, actor_user_id, action, entity_type, details) values ($1, $2, 'brand.new_action', 'thing', $3::jsonb)`,
+    `insert into audit_log (school_id, actor_user_id, action, entity_type, details) values ($1, $2, 'brand.new_action', 'thing', $3::text::jsonb)`,
     [DEV_IDS.school, DEV_IDS.head, JSON.stringify({ secret: "do-not-show-me" })],
   );
   const body = JSON.stringify(await raw({ limit: "20" }));

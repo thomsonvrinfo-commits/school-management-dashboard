@@ -206,7 +206,7 @@ export class PostgresStaffStore implements StaffStore {
   async appendAudit(e: AuditEntry): Promise<void> {
     await this.db.query(
       `insert into audit_log (school_id, actor_user_id, action, entity_type, entity_id, op_id, details)
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+       values ($1, $2, $3, $4, $5, $6, $7::text::jsonb)`,
       [e.schoolId, e.actorUserId, e.action, e.entityType, e.entityId, e.opId, JSON.stringify(e.details)],
     );
   }

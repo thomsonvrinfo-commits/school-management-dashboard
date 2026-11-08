@@ -95,6 +95,17 @@ fingerprint covers everything the phone shows and never leaks across users. Find
 | The sync engine could in theory recurse without end if a broken server answered "unchanged" to a full request | **Fixed** (it now stops and retries later). |
 | Two narrow phone-side cases (discarding a failed register while a refresh is in flight; "keep theirs" when the server's row changed between the push and the refresh) could leave a stale copy until the next full refresh | **Open, reasoned only.** They sit in the part of the engine that needs a real browser to test (Dexie); they are repaired by the 6-hour full refresh at the latest. |
 
+**GitHub's first run of the automatic checks (7 Nov), found by the owner.** Three jobs passed on the first try (tests/types/imports/migrations on a
+throw-away PostgreSQL; screen render checks; web build with security headers). The phone-sized browser job failed before any browser started:
+`npm run db:seed:dev` stopped with `cannot extract elements from a scalar` (SQLSTATE 22023).
+
+| Finding | Status |
+|---|---|
+| **Serious, found only by the real driver:** structured values were sent to PostgreSQL as `$n::jsonb`. postgres.js learns from the server that the parameter is jsonb and runs the value through `JSON.stringify` again, so JSON *text* arrives as ONE JSON string. `jsonb_array_elements` then refuses it (the seed). The same cast in the two writers of real data, `audit_log.details` and `processed_operations.result`, fails **silently**: the column stores a string where an object belongs. A replayed sync result is still read correctly (the reader unwraps strings); an activity entry's details are not (the Activity screen shows no detail for it). The test runner could not see any of this because it pasted values into the text | **Fixed** in the seed, both audit writers and the sync-result writer: `$n::text::jsonb` (the server then calls the parameter text and the driver passes it through). The test runner (`PSQL_TEST_EXTENDED=1`) now reproduces the driver's serialization of json/jsonb parameters; new `packages/db/test/json-params.test.ts` covers the trap, the seed, both audit writers, the sync result, and a source scan that no `$n::jsonb` comes back. With the fix removed, the seed and the writer tests fail with the owner's exact error (checked). |
+| Live production runs the Slice 1 code, which has the same cast in the same two writers | **Data check and repair written, never run on production.** `packages/db/preflight/json_shape.sql` (read-only; advisory) reports rows stored as a string; `packages/db/repair/json_shape_repair.sql` unwraps them (one transaction; only strings that begin like an object or array; safe to repeat). Production shows "No registers yet" so it probably holds none; run the check on the Neon copy and on production before relying on that. |
+| The repair script changes data and was first placed in `preflight/`, which everything documents as read-only | **Moved** to `packages/db/repair/`; a test now fails if any file in `preflight/` contains a statement that changes anything. |
+| Other places where postgres.js changes a value by the type the server reports (dates and timestamps are turned into ISO strings, for example) | **Not emulated.** The workflow's "tests through the production driver" job runs the whole suite through the real driver and is the check for these. |
+
 **Documents, GitHub workflow and restore drill: NOT yet reviewed.** That reviewer was stopped by a usage limit twice. Until it has run, treat
 `docs/GOVERNANCE.md`, `.github/workflows/ci.yml` and `e2e/` as the builders' own work, unchecked by anyone else.
 
@@ -102,6 +113,9 @@ fingerprint covers everything the phone shows and never leaks across users. Find
 workspace (the test-runner mode, the activity-query fix, and the head-invitation guard with its test). They were not made by an
 earlier step I can point to, and the reviewers had been told to change nothing, so their origin is uncertain. They were read in full,
 proven against the old code, run in both test styles and then kept; the commit messages say so.
+The same happened again on 8 Nov: the fix for the JSON problem above (files dated 7 Nov 11:42 to 11:56 UTC, after the last commit and before the
+owner's report reached me) was already in the workspace, uncommitted. It was read in full, proven against the old code, and then kept; one
+change of mine (moving the repair script out of `preflight/`) is on top of it.
 
 ## 6. Safe choices made on your behalf (all easy to change)
 

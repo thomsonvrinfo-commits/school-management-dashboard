@@ -106,8 +106,13 @@ Order matters: database, then API, then web. Never run the seed on a real databa
    first (read-only; it changes nothing) and fix any row whose `severity` is `blocking`:
    ```bash
    psql "$DATABASE_URL" -f packages/db/preflight/0003_staff_onboarding.sql      # then 0004, and so on, in order
+   psql "$DATABASE_URL" -f packages/db/preflight/json_shape.sql                 # data check for the two JSON columns, any schema version
    npm run db:migrate
    ```
+   Without `psql` (for example on Windows), open the file, copy its text into the database provider's SQL editor and run it there; every file
+   in `packages/db/preflight/` only reads. `json_shape.sql` is advisory: a row it returns means older code stored JSON as a single string
+   (see `packages/db/test/json-params.test.ts`). It never blocks a migration. The script that fixes such rows, `packages/db/repair/json_shape_repair.sql`,
+   changes data: backup first, run it on a copy first, and read its header.
    Migration 0002 on a database that already holds data: read `docs/SLICE-2-HANDOFF.md` first.
 2. **API (Cloudflare Worker).** `npx wrangler hyperdrive create schoolpulse-db --connection-string=...`, paste the id into
    `apps/api/wrangler.toml`, set `ALLOWED_ORIGIN` to the web app's address, `npx wrangler secret put AUTH_SECRET` (at least 32 random
