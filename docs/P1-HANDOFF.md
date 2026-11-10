@@ -1,20 +1,23 @@
 # P1 handoff: a usable and proven foundation
 
-Branch `p1/usable-foundation`, built on `slice-2/school-administration` (which is built on Slice 1). Nothing here has been pushed,
-deployed, or run against any production database or hosting account. Everything was built and tested against throw-away local
-PostgreSQL 16 databases and **assumes nothing about the state of production**. Migrations 0003 and 0004 have never been applied
-anywhere except those throw-away databases.
+Branch `p1/usable-foundation`, built on `slice-2/school-administration` (which is built on Slice 1). Nothing here has been deployed or run against
+any production database or hosting account. Everything was built and tested against throw-away local
+PostgreSQL 16 databases and **assumes nothing about the state of production**. Migrations 0002 to 0004 have never been applied
+anywhere except those throw-away databases (the rehearsal on a copy of the live database is Gate 2 of `docs/DEPLOY-WINDOWS.md`).
 
 Read with: `docs/ARCHITECTURE.md` (how it fits together), `docs/SECURITY.md`, `docs/GOVERNANCE.md`, `docs/RUNBOOK.md`.
 
 ## 1. Status in one paragraph
 
-P1 is built and tested as far as this environment allows: **514 tests, 513 pass, 0 fail**, the one remaining test is a check that only
-runs in the automatic pipeline (with `PSQL_TEST_CONN` set; the whole suite also passes sent to the database the way the production driver
-sends it, `PSQL_TEST_EXTENDED=1`), plus **49 screen render checks** that pass. The type checker reports nothing except missing packages that cannot be installed here. What has **never
-run**: the Hono wiring, the Vite build, the screens in a browser, the Dexie/IndexedDB glue, the production database driver, the
-automatic checks on GitHub, the browser tests in `e2e/`, and anything on Cloudflare. They are written, and the first run on a real
-machine is their real test (section 4). **Two of the three independent reviews have been done and their findings fixed or recorded; the third (documents, workflow, restore drill) has not** (section 5).
+P1 is built and tested as far as this environment allows (state of 10 Nov 2026): **540 tests, 539 pass, 0 fail**; the one skipped test only runs when `CI=true`
+and passes there (with `CI=true`: 540 pass, 0 skipped). The whole suite also passes sent to the database the way the production driver sends it
+(`PSQL_TEST_EXTENDED=1`). On a computer with no PostgreSQL tools (the owner's Windows PC) 272 database tests skip themselves and say so; GitHub runs them.
+The type checker reports nothing except missing packages that cannot be installed here. **First run on GitHub (7 Nov):** tests/types/imports/migrations,
+screen rendering and the web build passed; the browser job failed at its seed step, which found a real defect (JSON stored as one string through
+the production driver, section 5), now fixed. **Not yet re-run on GitHub since the fixes**, so the production-driver job and the browser job have still never passed.
+What has **never run**: the Hono wiring, the screens in a real browser, the Dexie/IndexedDB glue, the production database driver against this suite, the
+browser tests in `e2e/` past their seed, and anything on Cloudflare. All three independent reviews have now been done (section 5).
+The step-by-step plan for going live, with stop/go gates, is `docs/DEPLOY-WINDOWS.md`.
 
 ## 2. What the product did before and what it does now
 
@@ -106,8 +109,24 @@ throw-away PostgreSQL; screen render checks; web build with security headers). T
 | The repair script changes data and was first placed in `preflight/`, which everything documents as read-only | **Moved** to `packages/db/repair/`; a test now fails if any file in `preflight/` contains a statement that changes anything. |
 | Other places where postgres.js changes a value by the type the server reports (dates and timestamps are turned into ISO strings, for example) | **Not emulated.** The workflow's "tests through the production driver" job runs the whole suite through the real driver and is the check for these. |
 
-**Documents, GitHub workflow and restore drill: NOT yet reviewed.** That reviewer was stopped by a usage limit twice. Until it has run, treat
-`docs/GOVERNANCE.md`, `.github/workflows/ci.yml` and `e2e/` as the builders' own work, unchecked by anyone else.
+**Documents, GitHub workflow and restore drill: reviewed (8 Nov).** The reviewer read the documents against the code, the workflow against what it
+claims, and attacked the restore drill. Findings and what happened:
+
+| Finding | Status |
+|---|---|
+| `docs/GOVERNANCE.md` said a phone's copy is wiped in cases where it is not (only signing out, or a different person signing in, wipes it); backup flags for dump and restore were incomplete | **Corrected** (`--no-privileges`, the drill's description). |
+| The restore drill compared tables and rows but not column types, nullability, defaults, identity columns or triggers, so a copy that lost a default or a trigger passed | **Fixed**: it compares all of them; three deliberate breakages are caught. |
+| The browser job waited for the API's port but never proved the API could sign anyone in | **Fixed**: a real `POST /v1/auth/login` must return 200 before the browser tests start. |
+| `apps/api/wrangler.toml` (the template) lacked `nodejs_compat`, without which the Worker does not start; the production file has it | **Fixed** in the template, with `apps/api/test/wrangler-config.test.ts` (also refuses a committed database address that is not `localhost`). |
+| `docs/RUNBOOK.md`: the app build and the local server need the same `VITE_API_URL`; the locked-out and school-by-id steps were missing | **Corrected**. |
+| `reset-head` / `invite-head` could not find a school that has no code (the live Leative Academy was made by hand) | **Fixed**: `--school-id`. |
+| If the workflow lost its database setting, every real-PostgreSQL test would skip and the run would still be green | **Fixed**: with `CI=true` the suite fails when no database is configured (`packages/db/test/ci-database-guard.test.ts`). |
+| Cloudflare Pages may use an old Node, and the web build runs TypeScript files directly; it would fail late with "Unknown file extension .ts" | **Fixed**: the build stops first with a plain message (`apps/web/scripts/require-node.mjs`); the Pages variable `NODE_VERSION=22.18.0` is a step in `docs/DEPLOY-WINDOWS.md`. |
+| The preflights for 0003 and 0004 report a `blocking` row on a database that has only 0001 | **Documented** (`RUNBOOK.md`): expected, because they check that the earlier migration has run. The real test is the rehearsal on a copy. |
+| A newer push cancels an earlier run of the workflow (`cancel-in-progress`) | **Open, accepted.** Judge a pull request by the run of its latest commit. |
+| `npx playwright install` is not pinned to the version `package.json` resolves | **Open, recorded.** If the browser job fails on a download, pin it. |
+| The browser test's claim that the policy was checked on a deep link is only as strong as the page it opens | **Open, recorded.** The header check in `docs/DEPLOY-WINDOWS.md`, Gate 4.3, is the real check on Cloudflare. |
+| The Worker and the test driver create postgres.js with `fetch_types: false`; the operator, seed and migrate scripts use its default. In principle the two settings could serialise a value differently | **Open, no difference known.** The operator is rehearsed with `--apply` on a copy of the live database (`docs/DEPLOY-WINDOWS.md`, Gate 2.7) before it is used on the live one. |
 
 **Where some of these fixes came from.** When this section was written, a set of finished-looking changes was already sitting uncommitted in the
 workspace (the test-runner mode, the activity-query fix, and the head-invitation guard with its test). They were not made by an
@@ -135,7 +154,9 @@ is hosted and how it is backed up**, **how much lost data or downtime a school c
 
 ## 8. What comes next
 
-P2 (teaching structure: subjects, who teaches what and when, and honest attendance: a day nobody took a register is *unknown*, not
+**Before P2 (do not start it before these are done):** the checks above are re-run on GitHub; the Neon rehearsal, the backup and the live deployment follow
+`docs/DEPLOY-WINDOWS.md`, one gate at a time; the head's password is replaced with `reset-head --school-id`; one real teacher takes one real register.
+
+Then P2 (teaching structure: subjects, who teaches what and when, and honest attendance: a day nobody took a register is *unknown*, not
 *present*), then P3 attendance intelligence, P4 assessment, P5 development record and support, P6 school conditions, P7 communication,
-P8 AI-assisted intelligence last, on top of evidence that already exists. Before P2 starts, the sensible order is: push the branch and let the
-workflow run, fix whatever it finds, run the one review still outstanding (documents, workflow, restore drill), then deploy to a test environment you control.
+P8 AI-assisted intelligence last, on top of evidence that already exists.

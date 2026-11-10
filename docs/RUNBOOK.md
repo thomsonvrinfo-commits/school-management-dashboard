@@ -51,8 +51,10 @@ This is the only check that uses a real browser, with the production security he
 ```bash
 # terminal 1: API allowed to talk to the built app's address
 cd apps/api && npx wrangler dev --port 8787 --var ALLOWED_ORIGIN:http://localhost:4173
-# terminal 2: build the app for that API and serve it with the production headers
-VITE_API_URL=http://localhost:8787 npm run build:web && npm run serve:web         # http://localhost:4173
+# terminal 2: build the app for that API and serve it with the production headers. The variable must be set for BOTH commands
+# (the server builds its security policy from it when it starts), so set it once for the whole terminal:
+export VITE_API_URL=http://localhost:8787                  # PowerShell: $env:VITE_API_URL = "http://localhost:8787"
+npm run build:web && npm run serve:web                     # http://localhost:4173
 # terminal 3
 npx playwright install chromium      # once
 npm run e2e
@@ -96,6 +98,11 @@ DATABASE_URL=... node --no-warnings apps/api/scripts/operator.ts reset-head  --s
 The link it prints is shown once, works once, and is for one person: hand it to the head yourself (WhatsApp, text, in person).
 Teachers are invited by the head, from the Staff screen.
 
+**Naming the school.** `invite-head` and `reset-head` take the school's code (`--school MAV`) or its id (`--school-id <id>`): exactly one.
+A school made without `--code`, or before migration 0002, or by hand-written SQL, **has no code**, so the id is the only name it has.
+Read both from the database (it only reads): `select id, name, code from schools;` in the database provider's SQL editor.
+To avoid the problem for new schools, always give `create-school` a `--code`.
+
 ## 4. Deploying (only when you decide to)
 
 Order matters: database, then API, then web. Never run the seed on a real database.
@@ -107,8 +114,15 @@ Order matters: database, then API, then web. Never run the seed on a real databa
    ```bash
    psql "$DATABASE_URL" -f packages/db/preflight/0003_staff_onboarding.sql      # then 0004, and so on, in order
    psql "$DATABASE_URL" -f packages/db/preflight/json_shape.sql                 # data check for the two JSON columns, any schema version
+   npm run db:migrate -- --check                                                # lists what is not applied yet; writes nothing
    npm run db:migrate
    ```
+   Every database command prints `Database: <host>/<name>` first (never the password). Read that line before anything is written:
+   it is the one check that tells a rehearsal copy from the live database.
+   **On a database that has only 0001 (the live one), expect this:** `0002_school_administration.sql` and `json_shape.sql` return **no rows**
+   (that is the all-clear). `0003` and `0004` each return one `blocking` row, `earlier_migrations_missing`: that is NOT a problem with your data.
+   Those two check that the migration before them has already run, and the runner applies all unapplied migrations in one go, so they cannot
+   say anything useful before it. Their real test is the rehearsal on a copy of the database (`docs/DEPLOY-WINDOWS.md`).
    Without `psql` (for example on Windows), open the file, copy its text into the database provider's SQL editor and run it there; every file
    in `packages/db/preflight/` only reads. `json_shape.sql` is advisory: a row it returns means older code stored JSON as a single string
    (see `packages/db/test/json-params.test.ts`). It never blocks a migration. The script that fixes such rows, `packages/db/repair/json_shape_repair.sql`,
@@ -154,4 +168,4 @@ If `/accept` comes back without a `Content-Security-Policy`, stop: do not send r
 | Sign-in answers "Too many attempts" | The rate limit is working; wait a minute. Many teachers on one Wi-Fi address share a counter. |
 | A phone shows old data | It asks the server about every 30 seconds to 5 minutes and always does a full download after sending a register; opening the app or reconnecting checks at once. A full refresh also happens at least every 6 hours. |
 | "Refused to ..." in the browser console | The security policy blocked something. Compare `VITE_API_URL` at build time with the API's real address. |
-| A head is locked out | `reset-head` (section 3). |
+| A head is locked out | `reset-head` (section 3; `--school-id` if the school has no code). |
