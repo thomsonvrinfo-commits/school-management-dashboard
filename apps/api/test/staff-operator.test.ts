@@ -121,6 +121,38 @@ test("the operator reset is for heads only, for people who exist, and with acces
   await q(`update memberships set active = true where user_id = $1 and school_id = $2`, [DEV_IDS.head, DEV_IDS.school]);
 });
 
+test("a school with no code (every school made before migration 0002) is found by its id, and only that school", { skip }, async () => {
+  const made = await createSchoolWithHead(ops, { name: "Leative Legacy", headEmail: "legacy.head@leative.example", headName: "Mr. Legacy" });
+  assert.equal(made.school.code, null, "created without a code, like a school made by hand-written SQL");
+  expectOk(await accept(made.invitation.token, { name: "Mr. Legacy" }));
+
+  await refuses(resetHeadPassword(ops, { schoolCode: "LEGACY", headEmail: "legacy.head@leative.example" }), /No school has the code/);
+  // an upper-case id is the same id
+  const r = await resetHeadPassword(ops, { schoolId: made.school.id.toUpperCase(), headEmail: "legacy.head@leative.example" });
+  assert.equal(r.school.id, made.school.id);
+  assert.equal(r.school.code, null);
+  expectOk(await callPublic(f, "POST /v1/password-reset/complete", { body: { token: r.reset.token, password: "granite meadow whisper" } }), 204);
+  assert.equal((await login(f.deps, { email: "legacy.head@leative.example", password: "granite meadow whisper", deviceId: device() })).me.school.id, made.school.id);
+
+  const again = await inviteHead(ops, { schoolId: made.school.id, headEmail: "second.legacy@leative.example" });
+  expectOk(await callPublic(f, "POST /v1/invitations/preview", { body: { token: again.invitation.token } }));
+
+  // the id belongs to THIS school: another school's head is not found through it
+  await refuses(resetHeadPassword(ops, { schoolId: made.school.id, headEmail: "head@mavambo.example" }), /no membership/);
+});
+
+test("naming the school: exactly one of code or id, and an id must look like one and exist", { skip }, async () => {
+  await refuses(resetHeadPassword(ops, { headEmail: "head@mavambo.example" }), /Name the school/);
+  await refuses(resetHeadPassword(ops, { schoolCode: "  ", schoolId: "", headEmail: "head@mavambo.example" }), /Name the school/);
+  await refuses(resetHeadPassword(ops, { schoolCode: "MAV", schoolId: DEV_IDS.school, headEmail: "head@mavambo.example" }), /not both/);
+  await refuses(inviteHead(ops, { schoolCode: "MAV", schoolId: DEV_IDS.school, headEmail: "x@mavambo.example" }), /not both/);
+  await refuses(resetHeadPassword(ops, { schoolId: "MAV", headEmail: "head@mavambo.example" }), /not a school id/);
+  await refuses(resetHeadPassword(ops, { schoolId: "00000000-0000-4000-8000-000000000000", headEmail: "head@mavambo.example" }), /No school has the id/);
+  // the id works for a school that DOES have a code too (this finds the school and is then refused for a reason that changes nothing:
+  // a reset link left open here would collide with the next test)
+  await refuses(inviteHead(ops, { schoolId: DEV_IDS.school, headEmail: "head@mavambo.example" }), /already has a membership at Mavambo/);
+});
+
 test("a head who also works elsewhere is warned about, and the link works (the operator is trusted with that)", { skip }, async () => {
   await q(`insert into memberships (id, user_id, school_id, role) values (gen_random_uuid(), $1, $2, 'head')`, [ADMIN_EXTRA.otherHead, DEV_IDS.school]);
   const r = await resetHeadPassword(ops, { schoolCode: "MAV", headEmail: "head@other.example" });

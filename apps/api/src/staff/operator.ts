@@ -45,6 +45,30 @@ async function schoolByCode(deps: OperatorDeps, code: string): Promise<SchoolRef
   return school ?? fail(`No school has the code "${code.trim()}".`);
 }
 
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** How the operator names a school: its code, or its id. Exactly one. */
+export interface SchoolRefInput {
+  schoolCode?: string | undefined;
+  schoolId?: string | undefined;
+}
+
+/**
+ * A school is named by its code (`--school`) or by its id (`--school-id`). The id exists for schools that have no code: every
+ * school made before migration 0002 (including one created by hand-written SQL) has none, and the code is the only name the
+ * operator commands used to accept, which left such a school unreachable when its head needed a new password.
+ */
+async function findSchool(deps: OperatorDeps, input: SchoolRefInput): Promise<SchoolRef> {
+  const code = input.schoolCode?.trim() ?? "";
+  const id = input.schoolId?.trim() ?? "";
+  if (code !== "" && id !== "") return fail("Name the school once: by its code (--school) or by its id (--school-id), not both.");
+  if (code === "" && id === "") return fail("Name the school: its code (--school) or its id (--school-id).");
+  if (id === "") return schoolByCode(deps, code);
+  if (!UUID_SHAPE.test(id)) return fail(`"${id}" is not a school id (an id looks like 3f2b8a52-6c1d-4e0a-9b7e-1d2c3a4b5c6d).`);
+  const school = await deps.staff.store.getSchool(id.toLowerCase());
+  return school ?? fail(`No school has the id "${id}".`);
+}
+
 function headDetails(email: string, name: string | undefined): { email: string; name: string | null } {
   const problem = validateEmail(email);
   if (problem) fail(`Head teacher email: ${problem.message}`);
@@ -110,8 +134,8 @@ export async function createSchoolWithHead(deps: OperatorDeps, input: CreateScho
  * A fresh invitation for a head teacher at an EXISTING school (the first one lapsed, or the school lost its head).
  * Anyone who already holds a membership there, active or not, cannot be invited again.
  */
-export async function inviteHead(deps: OperatorDeps, input: { schoolCode: string; headEmail: string; headName?: string }): Promise<{ school: SchoolRef; invitation: LinkIssued; warnings: string[] }> {
-  const school = await schoolByCode(deps, input.schoolCode);
+export async function inviteHead(deps: OperatorDeps, input: SchoolRefInput & { headEmail: string; headName?: string }): Promise<{ school: SchoolRef; invitation: LinkIssued; warnings: string[] }> {
+  const school = await findSchool(deps, input);
   const head = headDetails(input.headEmail, input.headName);
   return deps.staff.transaction(async (tx) => {
     const existing = await tx.findStaffByEmail(school.id, head.email);
@@ -123,8 +147,8 @@ export async function inviteHead(deps: OperatorDeps, input: { schoolCode: string
 }
 
 /** A one-day link for a head teacher who has forgotten their password. The head chooses the new password; nobody else sees it. */
-export async function resetHeadPassword(deps: OperatorDeps, input: { schoolCode: string; headEmail: string }): Promise<{ school: SchoolRef; headName: string; reset: LinkIssued; warnings: string[] }> {
-  const school = await schoolByCode(deps, input.schoolCode);
+export async function resetHeadPassword(deps: OperatorDeps, input: SchoolRefInput & { headEmail: string }): Promise<{ school: SchoolRef; headName: string; reset: LinkIssued; warnings: string[] }> {
+  const school = await findSchool(deps, input);
   const email = normaliseEmail(input.headEmail);
   return deps.staff.transaction(async (tx) => {
     const member = await tx.findStaffByEmail(school.id, email);
