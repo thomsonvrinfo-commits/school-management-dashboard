@@ -76,6 +76,7 @@ Claude's fixes of 5 to 10 November have these titles; each that shows `+` is mis
 | Automatic checks: run the tests the way the production driver sends SQL... | GitHub workflow and the Worker-settings test |
 | The deployment documents: Windows runbook with stop/go gates... | this file, the runbook, the handoff |
 | Web build: stop a Cloudflare Pages build that has no VITE_API_URL | the mistake that once cost days: the site built without the variable and called itself (405) |
+| Handoff: current test counts and the VITE_API_URL build guard | notes only |
 
 Cherry-pick every `+` line **from the top of the list downwards** (oldest first):
 

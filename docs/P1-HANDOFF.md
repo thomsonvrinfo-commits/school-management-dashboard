@@ -9,9 +9,9 @@ Read with: `docs/ARCHITECTURE.md` (how it fits together), `docs/SECURITY.md`, `d
 
 ## 1. Status in one paragraph
 
-P1 is built and tested as far as this environment allows (state of 10 Nov 2026): **540 tests, 539 pass, 0 fail**; the one skipped test only runs when `CI=true`
-and passes there (with `CI=true`: 540 pass, 0 skipped). The whole suite also passes sent to the database the way the production driver sends it
-(`PSQL_TEST_EXTENDED=1`). On a computer with no PostgreSQL tools (the owner's Windows PC) 272 database tests skip themselves and say so; GitHub runs them.
+P1 is built and tested as far as this environment allows (state of 10 Nov 2026): **543 tests, 542 pass, 0 fail**; the one skipped test only runs when `CI=true`
+and passes there (with `CI=true`: 543 pass, 0 skipped). The whole suite also passes sent to the database the way the production driver sends it
+(`PSQL_TEST_EXTENDED=1`). On a computer with no PostgreSQL tools (the owner's Windows PC) 272 database tests skip themselves (271 pass) and say so; GitHub runs them.
 The type checker reports nothing except missing packages that cannot be installed here. **First run on GitHub (7 Nov):** tests/types/imports/migrations,
 screen rendering and the web build passed; the browser job failed at its seed step, which found a real defect (JSON stored as one string through
 the production driver, section 5), now fixed. **Not yet re-run on GitHub since the fixes**, so the production-driver job and the browser job have still never passed.
@@ -122,6 +122,7 @@ claims, and attacked the restore drill. Findings and what happened:
 | `reset-head` / `invite-head` could not find a school that has no code (the live Leative Academy was made by hand) | **Fixed**: `--school-id`. |
 | If the workflow lost its database setting, every real-PostgreSQL test would skip and the run would still be green | **Fixed**: with `CI=true` the suite fails when no database is configured (`packages/db/test/ci-database-guard.test.ts`). |
 | Cloudflare Pages may use an old Node, and the web build runs TypeScript files directly; it would fail late with "Unknown file extension .ts" | **Fixed**: the build stops first with a plain message (`apps/web/scripts/require-node.mjs`); the Pages variable `NODE_VERSION=22.18.0` is a step in `docs/DEPLOY-WINDOWS.md`. |
+| A Cloudflare Pages build with no `VITE_API_URL` produced a site that called its own address (every sign-in answered 405 and nothing said why; it cost days) | **Fixed**: the build stops with a plain message when Pages (`CF_PAGES=1`) has no value (`apps/web/scripts/require-api-url.mjs`); local builds unaffected. |
 | The preflights for 0003 and 0004 report a `blocking` row on a database that has only 0001 | **Documented** (`RUNBOOK.md`): expected, because they check that the earlier migration has run. The real test is the rehearsal on a copy. |
 | A newer push cancels an earlier run of the workflow (`cancel-in-progress`) | **Open, accepted.** Judge a pull request by the run of its latest commit. |
 | `npx playwright install` is not pinned to the version `package.json` resolves | **Open, recorded.** If the browser job fails on a download, pin it. |
