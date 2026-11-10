@@ -55,14 +55,28 @@ jobs:
         run: npm run typecheck
       - name: Tests (unit and real PostgreSQL)
         run: npm test
+      # The same tests, with every SQL statement sent the way the production driver (postgres.js) sends it: through the server's own
+      # parameter types, JSON values included. Pasting values into the SQL text hid a whole family of bugs (a JSON value arriving as one
+      # string) from the plain run above; this run is the blocking guard for it. The job named "driver" below uses the real driver.
+      - name: Tests again, SQL sent the way the production driver sends it
+        env:
+          PSQL_TEST_EXTENDED: "1"
+        run: npm test
       - name: The real migration runner, on an empty database, twice (the second run must change nothing)
         env:
           DATABASE_URL: postgres://schoolpulse:schoolpulse@localhost:5432/migrate_check
         run: |
           psql "$PSQL_TEST_CONN" -v ON_ERROR_STOP=1 -c "create database migrate_check"
+          # --check only lists; on an empty database it must list all four and must not create anything
+          npm run db:migrate -- --check | tee /tmp/check-empty.txt
+          grep -q "Database: localhost:5432/migrate_check" /tmp/check-empty.txt
+          grep -q "Not applied yet: 0001_init.sql, 0002_school_administration.sql, 0003_staff_onboarding.sql, 0004_audit_viewer.sql" /tmp/check-empty.txt
+          test "$(psql "$PSQL_TEST_CONN dbname=migrate_check" -Atc "select to_regclass('schema_migrations') is null")" = "t"
           npm run db:migrate
           npm run db:migrate | tee /tmp/second-run.txt
           grep -q "Database is up to date." /tmp/second-run.txt
+          npm run db:migrate -- --check | tee /tmp/check-done.txt
+          grep -q "Check only, nothing changed. Database is up to date." /tmp/check-done.txt
 
   driver:
     name: Tests through the production database driver (postgres.js)
@@ -165,7 +179,8 @@ jobs:
           npm run db:seed:dev
       - name: Start the API (a local Worker, not Cloudflare)
         env:
-          # Where wrangler's local Hyperdrive stand-in connects (the same value as localConnectionString in wrangler.toml).
+          # Where wrangler's local Hyperdrive stand-in connects. This overrides any localConnectionString in wrangler.toml, so the local
+          # run can never reach a real database even if that file names one.
           CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgres://schoolpulse:schoolpulse@localhost:5432/schoolpulse
         run: |
           echo "AUTH_SECRET=$(openssl rand -hex 32)" > apps/api/.dev.vars
@@ -188,6 +203,18 @@ jobs:
           done
           echo "--- API log"; cat /tmp/api.log; echo "--- web log"; cat /tmp/web.log
           exit 1
+      # /v1/me answers 401 before it touches the database or the secret, so the wait above proves only that the Worker started.
+      # Signing in needs both, so a broken connection or a missing secret stops HERE with a clear message instead of as a vague
+      # sign-in timeout inside the browser tests.
+      - name: The API can really sign in (database reachable, secret set)
+        run: |
+          code=$(curl -s -o /tmp/login.json -w "%{http_code}" -X POST http://localhost:8787/v1/auth/login \
+            -H "content-type: application/json" -H "origin: http://localhost:4173" \
+            -d '{"email":"chipo@mavambo.example","password":"schoolpulse-dev","deviceId":"ci-readiness-0001"}' || true)
+          if [ "$code" != "200" ]; then
+            echo "Sign-in answered $code instead of 200"; cat /tmp/login.json || true; echo; echo "--- API log"; cat /tmp/api.log || true
+            exit 1
+          fi
       - name: Browser tests
         run: npm run e2e
       - name: What the servers said (only when something failed)
