@@ -23,8 +23,10 @@ Everything is about children and the staff who teach them, so all of it is treat
 | Record of offline operations already applied | `processed_operations` | Lets a phone retry safely. |
 
 On a teacher's phone, in the browser's own storage (IndexedDB): the teacher's classes, those children's names and admission numbers,
-and the last 14 days of their attendance. Signing out, or the server refusing the session, wipes it (`wipeLocalData`). A phone that
-is simply lost keeps its copy until then; see 2.
+and the last 14 days of their attendance. Signing out on the phone, or a different person signing in on it, wipes it (`wipeLocalData`).
+Nothing else does. In particular, when the head switches a teacher's access off, or the server refuses the session for any other reason,
+the phone stops receiving data but **keeps its copy** until someone signs out on it. A phone that is simply lost keeps its copy; there is
+no remote wipe. See 2.
 
 Not held yet: marks, comments, behaviour or welfare notes, health information, contact details of parents, photos, messages. Each
 of these changes the picture. **None may be added without revisiting this document first** (section 7).
@@ -105,8 +107,9 @@ A backup nobody has restored is a hope. This section says what exists and what i
 **Built and tested (integration, real PostgreSQL 16):** `packages/db/test/backup-restore.test.ts` takes a `pg_dump` of a database that holds
 data from every migration, restores it into an empty database, and shows the copy is the same database: every table has exactly the same rows
 (compared by a checksum per table), every constraint and index is back (including the "one class at a time" exclusion rule and the not-yet-validated
-legacy constraints), the migration runner finds nothing left to do, activity-log numbering carries on without collisions, and the "one class per day" rule
-still refuses a double placement in the copy. Damaging the copy in four different ways makes the test fail. In the automatic checks the
+legacy constraints), every column has the same type, NOT NULL rule, default and identity setting, the trigger that protects class teachers is back, the migration
+runner finds nothing left to do, activity-log numbering carries on without collisions, and the "one class per day" rule
+still refuses a double placement in the copy. Damaging the copy in seven different ways (a dropped rule, NOT NULL, default or trigger among them) makes the test fail. In the automatic checks the
 test fails rather than skips if `pg_dump` is missing.
 
 **What that does not prove:** that the hosting provider's own backups work. The provider, plan, retention window and restore procedure
@@ -117,7 +120,7 @@ are not chosen yet, so that drill cannot be done.
 | What | Proposal |
 |---|---|
 | Provider backups | Switch on whatever point-in-time restore the database host offers and **read its retention in the host's own console before the pilot**; do not assume a number. |
-| Your own copy | A daily `pg_dump --format=custom --no-owner` of the production database, kept somewhere that is *not* the database host. |
+| Your own copy | A daily `pg_dump --format=custom --no-owner --no-privileges` of the production database (the same flags the restore drill test uses), kept somewhere that is *not* the database host. |
 | Encryption | The dump holds children's names. Encrypt it before it leaves the machine (for example with `age` or `gpg`), and keep the key somewhere other than next to the backups. |
 | Retention | 30 daily copies and 12 monthly copies. A school decides if that is too long (section 6). |
 | Drill | Restore the latest copy into an empty database, run `npm run db:migrate` (must say "Database is up to date.") and open the app against it, once before the pilot and then every term. Write down the date and how long it took. |
@@ -127,7 +130,7 @@ are not chosen yet, so that drill cannot be done.
 
 ```bash
 createdb schoolpulse_restore                                   # an EMPTY database, never the live one
-pg_restore --no-owner --exit-on-error --dbname=schoolpulse_restore backup.dump
+pg_restore --no-owner --no-privileges --exit-on-error --dbname=schoolpulse_restore backup.dump
 DATABASE_URL=postgres://.../schoolpulse_restore npm run db:migrate    # expect "Database is up to date."
 ```
 

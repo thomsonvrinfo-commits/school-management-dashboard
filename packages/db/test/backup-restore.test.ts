@@ -119,6 +119,23 @@ test("every constraint and index came back too (keys, the one-class-per-day rule
   assert.deepEqual(await indexes(copy), i);
 });
 
+test("every column came back the same (type, NOT NULL, default, identity) and so did every trigger", { skip }, async () => {
+  const columns = (t: TestDatabase) =>
+    t.runner.query(
+      `select table_name, column_name, data_type, is_nullable, column_default, is_identity, identity_generation
+         from information_schema.columns where table_schema = 'public' order by table_name, ordinal_position`,
+    );
+  const triggers = (t: TestDatabase) =>
+    t.runner.query(`select tgrelid::regclass::text as t, tgname, pg_get_triggerdef(oid) as def from pg_trigger where not tgisinternal order by 1, 2`);
+  const a = (await columns(source)) as { is_nullable: string; column_default: string | null; is_identity: string }[];
+  // the comparison has something to compare: keys' NOT NULLs, defaults such as gen_random_uuid(), an identity column
+  assert.ok(a.length > 100 && a.some((c) => c.is_nullable === "NO") && a.some((c) => c.column_default !== null) && a.some((c) => c.is_identity === "YES"));
+  assert.deepEqual(await columns(copy), a);
+  const trg = await triggers(source);
+  assert.ok(trg.length >= 1, "the schema has a trigger (a teacher must hold a membership), so this is not an empty comparison");
+  assert.deepEqual(await triggers(copy), trg);
+});
+
 test("the restored database knows which migrations it has: running them again changes nothing", { skip }, async () => {
   assert.deepEqual(await migrate(copy.runner, loadMigrations()), []);
 });
