@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/require-node.mjs && tsc -p tsconfig.json && vite build && node --no-warnings scripts/write-headers.ts",
+    "build": "node scripts/require-node.mjs && node scripts/require-api-url.mjs && tsc -p tsconfig.json && vite build && node --no-warnings scripts/write-headers.ts",
     "serve": "node --no-warnings scripts/serve-dist.ts",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p scripts/tsconfig.json"

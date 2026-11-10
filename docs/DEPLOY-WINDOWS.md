@@ -74,7 +74,8 @@ Claude's fixes of 5 to 10 November have these titles; each that shows `+` is mis
 | Correct documents the review found wrong; make the restore drill compare columns... | documents and the restore test |
 | Web build: stop early, in plain words, when Node is too old | a clear message if Pages uses an old Node |
 | Automatic checks: run the tests the way the production driver sends SQL... | GitHub workflow and the Worker-settings test |
-| The deployment documents (this file, the runbook, the handoff) | |
+| The deployment documents: Windows runbook with stop/go gates... | this file, the runbook, the handoff |
+| Web build: stop a Cloudflare Pages build that has no VITE_API_URL | the mistake that once cost days: the site built without the variable and called itself (405) |
 
 Cherry-pick every `+` line **from the top of the list downwards** (oldest first):
 
@@ -296,7 +297,7 @@ The database stays as it is; the old Worker runs on it.
 ### 4.3 Website (Cloudflare Pages)
 
 1. Cloudflare, Workers & Pages, the project `school-management-dashboard-final`, **Settings, Variables and secrets**, Production: add
-   `NODE_VERSION` = `22.18.0` (plain text). Leave `VITE_API_URL` exactly as it is. (If it is missing the build now stops with a clear message instead of a confusing one.)
+   `NODE_VERSION` = `22.18.0` (plain text). Leave `VITE_API_URL` exactly as it is. (If either variable is missing, the build now stops with a plain message instead of producing a site that silently fails.)
 2. GitHub: mark pull request #1 **Ready for review**, check Gate 1 is still green on its latest commit, then **merge**. Pages builds `main` by itself.
    A failed build of a *preview* of your branch earlier is not the live site and not a problem.
 3. Wait for the Pages deployment to say Success, then check the security headers, including on the page that handles invitation secrets:
