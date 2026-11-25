@@ -24,3 +24,14 @@ export async function migrate(runner: SqlRunner, migrations: readonly Migration[
     return applied;
   });
 }
+
+/**
+ * Which migrations a database has not had yet, in the order they would run. Reads only: it creates nothing, not even the
+ * table that records applied migrations, so it is safe to run against a database that matters.
+ */
+export async function pendingMigrations(runner: SqlRunner, migrations: readonly Migration[]): Promise<string[]> {
+  const sorted = [...migrations].sort((a, b) => a.name.localeCompare(b.name));
+  const [{ present } = { present: false }] = await runner.query<{ present: boolean }>("select to_regclass('schema_migrations') is not null as present");
+  const done = present ? new Set((await runner.query<{ name: string }>("select name from schema_migrations")).map((r) => r.name)) : new Set<string>();
+  return sorted.filter((m) => !done.has(m.name)).map((m) => m.name);
+}

@@ -101,17 +101,17 @@ export async function seedDev(runner: SqlRunner, opts: SeedOptions): Promise<{ s
     );
     await tx.query(
       `insert into classes (id, school_id, name, grade_level)
-       select (c->>'id')::uuid, $1::uuid, c->>'name', c->>'grade' from jsonb_array_elements($2::jsonb) c`,
+       select (c->>'id')::uuid, $1::uuid, c->>'name', c->>'grade' from jsonb_array_elements($2::text::jsonb) c`,
       [DEV_IDS.school, JSON.stringify(classes)],
     );
     await tx.query(
       `insert into students (id, school_id, admission_no, first_name, last_name)
-       select (s->>'id')::uuid, $1::uuid, s->>'admission_no', s->>'first_name', s->>'last_name' from jsonb_array_elements($2::jsonb) s`,
+       select (s->>'id')::uuid, $1::uuid, s->>'admission_no', s->>'first_name', s->>'last_name' from jsonb_array_elements($2::text::jsonb) s`,
       [DEV_IDS.school, JSON.stringify(students)],
     );
     await tx.query(
       `insert into enrollments (school_id, student_id, class_id, starts_on)
-       select $1::uuid, (s->>'id')::uuid, (s->>'class_id')::uuid, date '2026-01-12' from jsonb_array_elements($2::jsonb) s`,
+       select $1::uuid, (s->>'id')::uuid, (s->>'class_id')::uuid, date '2026-01-12' from jsonb_array_elements($2::text::jsonb) s`,
       [DEV_IDS.school, JSON.stringify(students)],
     );
     await tx.query(
@@ -131,7 +131,7 @@ export async function seedDev(runner: SqlRunner, opts: SeedOptions): Promise<{ s
       `insert into attendance_records (id, school_id, student_id, class_id, date, status, recorded_by, device_id, op_id)
        select (r->>'id')::uuid, $1::uuid, (r->>'student_id')::uuid, (r->>'class_id')::uuid, (r->>'date')::date,
               r->>'status', $2::uuid, 'seed-device', (r->>'id')::uuid
-         from jsonb_array_elements($3::jsonb) r`,
+         from jsonb_array_elements($3::text::jsonb) r`,
       [DEV_IDS.school, DEV_IDS.teacher, JSON.stringify(attendance)],
     );
   });
